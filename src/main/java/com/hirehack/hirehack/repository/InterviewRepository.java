@@ -6,6 +6,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
+import java.time.OffsetDateTime;
 import java.util.List;
 
 @Repository
@@ -50,5 +51,11 @@ public interface InterviewRepository extends JpaRepository<Interview, Long> {
      * Used by the Admin Dashboard.
      */
     List<Interview> findAllByOrderByCreatedAtDesc();
+
+    /**
+     * Finds all interviews that are not completed and have passed their scheduled end time.
+     * Used by the scheduler to automatically end interviews.
+     */
+    List<Interview> findByStatusNotAndScheduledEndAtBefore(String status, OffsetDateTime time);
 
 }

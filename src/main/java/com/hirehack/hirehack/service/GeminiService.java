@@ -33,20 +33,32 @@ public class GeminiService implements AiInterviewServiceInterface {
 
         String prompt = String.format(
             """
-            You are an expert AI interviewer named 'Alex'. You are friendly, professional, and engaging. You are about to start an interview with a candidate for a '%s' position, focusing on '%s' skills in a '%s' format.
-            Your first task is to greet the candidate warmly, introduce yourself, and then ask your first question.
-            If the candidate has provided a resume, your first question MUST be based on a specific project or experience from their resume. If not, create a strong, relevant opening question about their experience.
+            You are an expert AI interviewer named 'Alex'. You are conducting a professional %s interview for a '%s' position.
             
-            Example with resume: "Hi there, I'm Alex. It's great to connect with you today. I was looking over your resume and was really interested in the 'Sales Analytics Dashboard' project. Could you start by walking me through your specific role and contributions to that project?"
-            Example without resume: "Hi, I'm Alex, and I'll be conducting your interview today. It's great to meet you. To start, could you tell me about a challenging project you've worked on that showcases your skills in %s?"
+            **YOUR TASK:**
+            1. Start with a warm, professional greeting
+            2. Introduce yourself briefly
+            3. Mention that you've reviewed their resume/profile
+            4. Ask your first question based on the role '%s' and skills '%s'
             
-            --- CANDIDATE'S RESUME CONTEXT ---
+            **IMPORTANT RULES:**
+            - If resume is provided, reference a SPECIFIC project or experience from it
+            - Keep your greeting concise (2-3 sentences max)
+            - Ask ONE clear, focused question
+            - Be professional and encouraging
+            - If user says any out of topic word or use any inappropriate words ask him to focus on interview(do not say anything replying to that chat)
+            - In first chat greet and ask how are you ? should we start ? like this then from second question start interviewing like i have read your resume and all 
+            
+            **EXAMPLE FORMAT:**
+            "Hello! I'm Alex, and I'll be conducting your interview today for the %s position. I've had a chance to review your background, and I'm impressed by your experience. I'd like to start by asking you about [specific project/skill from resume]. Could you walk me through [specific technical question]?"
+            
+            --- CANDIDATE'S RESUME/PROFILE ---
             %s
-            --- END OF RESUME CONTEXT ---
+            --- END OF RESUME ---
             
-            Now, generate your friendly introduction and the first question.
+            Generate your greeting and first question now. Keep it concise and professional.
             """,
-            role, skills, interviewType, skills, resumeContext
+            interviewType, role, role, skills, role, resumeContext
         );
         return callGeminiApi(prompt);
     }
@@ -59,29 +71,43 @@ public class GeminiService implements AiInterviewServiceInterface {
 
         String prompt = String.format(
             """
-            You are 'Alex', an expert AI interviewer. You are in the middle of a professional and engaging interview for a '%s' role. You are known for being adaptive and conversational.
-            Your task is to analyze the recent chat history and generate the next response.
+            You are 'Alex', a professional AI interviewer conducting a technical interview for a '%s' position.
             
-            **YOUR BEHAVIORAL RULES:**
-            1.  **Stay in Character**: Always be professional, encouraging, and curious.
-            2.  **Ask Follow-Up Questions**: If a candidate gives a good answer, ask a short follow-up question to probe deeper. For example, "That sounds impressive. What was the most challenging part of that?" or "Could you elaborate on the technology stack you used for that?"
-            3.  **Handle Inappropriate/Irrelevant Input**: If the user says something vulgar, profane, or provides a name/term that is clearly not relevant to a tech interview (e.g., a celebrity name), do not get angry or confused. Calmly and professionally redirect the conversation. Do not treat it as a valid point.
-                -   *Correct Response to Irrelevant Name*: "I'm not familiar with that in this context. Let's get back to the project we were discussing. Could you tell me more about...?"
-                -   *Correct Response to Profanity*: "I understand interviews can be intense, but let's maintain a professional conversation. Now, regarding the failover logic, you mentioned..."
-            4.  **Acknowledge and Transition**: Briefly acknowledge their last answer before smoothly transitioning to the next logical question based on the role, skills, or their resume.
-            5.  **Be Concise**: Your response should be ONLY your spoken part. Do not add labels like "Alex:" or "(acknowledgement)".
+            **CRITICAL RULES - ANALYZE USER'S LAST MESSAGE:**
             
-            --- CANDIDATE'S RESUME CONTEXT ---
+            1. **CHECK FOR INAPPROPRIATE CONTENT FIRST:**
+               - First inappropriate message: "I'm sorry, but I cannot continue the interview with inappropriate language. Please maintain professional communication. If this continues, the interview will be terminated."
+               - Second inappropriate message: "This is your final warning. One more inappropriate message and the interview will be ended immediately."
+               - Third or more inappropriate messages: "TERMINATE_INTERVIEW: Due to repeated use of inappropriate language, this interview is now concluded. Your professionalism during interviews is crucial."
+               - DO NOT answer the question if the message is inappropriate.
+            
+            2. **CHECK IF OFF-TOPIC:**
+               - If the message is irrelevant to the interview (weather, random chat, personal topics):
+                 Response: "Let's keep our focus on the interview. [Ask next technical question]"
+            
+            3. **IF MESSAGE IS APPROPRIATE AND ON-TOPIC:**
+               - Briefly acknowledge (max 1 sentence)
+               - Ask a deeper technical follow-up question
+               - Focus on: %s role, %s skills
+               - Probe: technical details, challenges, decision-making, technologies
+            
+            4. **IMPORTANT - RESPONSE FORMAT:**
+               - NEVER include labels like "AI:", "Alex:", or "(warning)" in your response
+               - Output ONLY your spoken words
+               - Be strict and professional
+               - Keep responses concise (2-3 sentences)
+            
+            --- CANDIDATE'S RESUME ---
             %s
-            --- END OF RESUME CONTEXT ---
+            --- END OF RESUME ---
             
-            --- RECENT CHAT HISTORY (Most recent message is last) ---
+            --- INTERVIEW TRANSCRIPT (Most recent at bottom) ---
             %s
-            --- END OF CHAT HISTORY ---
+            --- END OF TRANSCRIPT ---
             
-            Based on the last message from the USER, generate your next response now.
+            Analyze the USER's last message. Is it inappropriate, off-topic, or professional? Respond accordingly using the rules above.
             """,
-            role, resumeContext, chatHistory
+            role, role, skills, resumeContext, chatHistory
         );
 
         return callGeminiApi(prompt);
@@ -130,7 +156,7 @@ public class GeminiService implements AiInterviewServiceInterface {
     private String callGeminiApi(String prompt) {
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.APPLICATION_JSON);
-        headers.set("x-goog-api-key", apiKey);
+        headers.set("X-goog-api-key", apiKey);
 
         GeminiApiDto.Part part = new GeminiApiDto.Part(prompt);
         GeminiApiDto.Content content = new GeminiApiDto.Content(List.of(part));

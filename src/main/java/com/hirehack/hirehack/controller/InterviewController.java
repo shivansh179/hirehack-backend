@@ -50,4 +50,18 @@ public class InterviewController {
         User currentUser = (User) authentication.getPrincipal();
         return ResponseEntity.ok(interviewService.getInterviewHistoryForUser(currentUser.getId()));
     }
+
+    @PostMapping("/{interviewId}/end")
+    public ResponseEntity<Map<String, String>> endInterview(@PathVariable Long interviewId, Authentication authentication) {
+        User currentUser = (User) authentication.getPrincipal();
+        interviewService.endInterview(interviewId, currentUser.getId());
+        return ResponseEntity.ok(Map.of("message", "Interview ended successfully"));
+    }
+
+    @GetMapping("/{interviewId}")
+    public ResponseEntity<Interview> getInterviewById(@PathVariable Long interviewId, Authentication authentication) {
+        User currentUser = (User) authentication.getPrincipal();
+        Interview interview = interviewService.getInterviewById(interviewId, currentUser.getId());
+        return ResponseEntity.ok(interview);
+    }
 }

@@ -41,6 +41,14 @@ public class InterviewService implements InterviewServiceInterface {
                 .orElseThrow(() -> new EntityNotFoundException("User not found with ID: " + userId));
 
         Interview interview = interviewFactory.createInterviewFromRequest(requestDto, user);
+        
+        // Set scheduled end time based on duration
+        if (interview.getInterviewDurationMinutes() != null && interview.getInterviewDurationMinutes() > 0) {
+            interview.setScheduledEndAt(
+                OffsetDateTime.now().plusMinutes(interview.getInterviewDurationMinutes())
+            );
+        }
+        
         interview = interviewRepository.save(interview);
 
         String firstQuestion = geminiService.generateInitialQuestion(
@@ -104,6 +112,33 @@ public class InterviewService implements InterviewServiceInterface {
                 chatHistory
         );
 
+        // Check if AI decided to terminate the interview due to inappropriate behavior
+        if (nextAiQuestion.startsWith("TERMINATE_INTERVIEW:")) {
+            String terminationMessage = nextAiQuestion.substring("TERMINATE_INTERVIEW:".length()).trim();
+            
+            // Mark interview as completed
+            interview.setStatus("COMPLETED");
+            interview.setEndedAt(OffsetDateTime.now());
+            
+            // Store termination reason in feedback
+            interview.setFeedback("Interview terminated due to unprofessional conduct. " + terminationMessage);
+            
+            // Save the AI's termination message
+            saveChatMessage(interview, ChatMessage.SenderType.AI, terminationMessage);
+            
+            // Save interview
+            interviewRepository.save(interview);
+            
+            // Publish interview completion event
+            eventPublisher.publishEvent(new InterviewCompletedEvent(interview, Map.of(
+                    "completionReason", "TERMINATED_BY_AI",
+                    "reason", "Inappropriate language/behavior",
+                    "timestamp", interview.getEndedAt()
+            )));
+            
+            return "INTERVIEW_ENDED: " + terminationMessage;
+        }
+
         saveChatMessage(interview, ChatMessage.SenderType.AI, nextAiQuestion);
 
         return nextAiQuestion;
@@ -149,6 +184,54 @@ public class InterviewService implements InterviewServiceInterface {
     @Transactional(readOnly = true)
     public List<Interview> getInterviewHistoryForUser(Long userId) {
         return interviewRepository.findByUserIdOrderByCreatedAtDesc(userId);
+    }
+
+    @Transactional
+    public void endInterview(Long interviewId, Long userId) {
+        Interview interview = interviewRepository.findById(interviewId)
+                .orElseThrow(() -> new EntityNotFoundException("Interview not found with ID: " + interviewId));
+        
+        // Verify that the interview belongs to the authenticated user
+        if (!interview.getUser().getId().equals(userId)) {
+            throw new EntityNotFoundException("Interview not found or access denied");
+        }
+        
+        if ("COMPLETED".equals(interview.getStatus())) {
+            throw new IllegalStateException("Interview is already completed");
+        }
+        
+        // Mark interview as completed
+        interview.setStatus("COMPLETED");
+        interview.setEndedAt(OffsetDateTime.now());
+        
+        long minutesElapsed = ChronoUnit.MINUTES.between(interview.getCreatedAt(), OffsetDateTime.now());
+        
+        // Save final AI message
+        String finalMessage = "Thank you for your time. The interview has been manually ended.";
+        saveChatMessage(interview, ChatMessage.SenderType.AI, finalMessage);
+        
+        // Save interview
+        interviewRepository.save(interview);
+        
+        // Publish interview completion event
+        eventPublisher.publishEvent(new InterviewCompletedEvent(interview, Map.of(
+            "completionReason", "MANUAL_END",
+            "durationMinutes", minutesElapsed,
+            "timestamp", interview.getEndedAt()
+        )));
+    }
+
+    @Transactional(readOnly = true)
+    public Interview getInterviewById(Long interviewId, Long userId) {
+        Interview interview = interviewRepository.findById(interviewId)
+                .orElseThrow(() -> new EntityNotFoundException("Interview not found with ID: " + interviewId));
+        
+        // Verify that the interview belongs to the authenticated user
+        if (!interview.getUser().getId().equals(userId)) {
+            throw new EntityNotFoundException("Interview not found or access denied");
+        }
+        
+        return interview;
     }
 
     private void saveChatMessage(Interview interview, ChatMessage.SenderType sender, String message) {

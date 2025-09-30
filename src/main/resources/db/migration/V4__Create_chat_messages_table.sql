@@ -36,3 +36,5 @@ COMMENT ON COLUMN chat_messages.interview_id IS 'Foreign key reference to interv
 COMMENT ON COLUMN chat_messages.sender_type IS 'Type of sender: USER or AI';
 COMMENT ON COLUMN chat_messages.message_text IS 'Content of the chat message';
 COMMENT ON COLUMN chat_messages.created_at IS 'Message creation timestamp';
+
+

@@ -111,24 +111,6 @@ public class AuthController {
         return ResponseEntity.ok(response);
     }
 
-    @PostMapping("/login")
-    public ResponseEntity<AuthResponseDto> login(@Valid @RequestBody LoginRequestDto loginRequest) {
-        log.info("Logging in user with phone number: {}", loginRequest.getPhoneNumber());
-        
-        // Verify OTP before allowing login
-        if (!otpService.isOtpVerified(loginRequest.getPhoneNumber())) {
-            return ResponseEntity.badRequest()
-                    .body(null); // Return error response
-        }
-        
-        AuthResponseDto response = authService.login(loginRequest);
-        
-        // Clean up verified OTP after successful login
-        otpService.cleanupVerifiedOtps(loginRequest.getPhoneNumber());
-        
-        return ResponseEntity.ok(response);
-    }
-
     @PostMapping("/refresh")
     public ResponseEntity<AuthResponseDto> refreshToken(@RequestBody Map<String, String> request) {
         String refreshToken = request.get("refreshToken");
@@ -139,16 +121,5 @@ public class AuthController {
         log.info("Refreshing token");
         AuthResponseDto response = authService.refreshToken(refreshToken);
         return ResponseEntity.ok(response);
-    }
-
-    @GetMapping("/validate-phone/{phoneNumber}")
-    public ResponseEntity<Map<String, Boolean>> validatePhoneNumber(@PathVariable String phoneNumber) {
-        log.info("Validating phone number: {}", phoneNumber);
-        try {
-            com.hirehack.hirehack.util.PhoneNumberUtil.normalizePhoneNumber(phoneNumber);
-            return ResponseEntity.ok(Map.of("valid", true));
-        } catch (Exception e) {
-            return ResponseEntity.ok(Map.of("valid", false));
-        }
     }
 }

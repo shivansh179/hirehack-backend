@@ -29,3 +29,5 @@ COMMENT ON COLUMN users.years_of_experience IS 'Years of professional experience
 COMMENT ON COLUMN users.created_at IS 'Account creation timestamp';
 COMMENT ON COLUMN users.resume_text IS 'User resume content in text format';
 COMMENT ON COLUMN users.role IS 'User role: USER or ADMIN';
+
+

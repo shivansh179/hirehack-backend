@@ -44,3 +44,5 @@ COMMENT ON COLUMN interviews.role IS 'Role being interviewed for';
 COMMENT ON COLUMN interviews.skills IS 'Skills being assessed in the interview';
 COMMENT ON COLUMN interviews.interview_type IS 'Type of interview (technical, behavioral, etc.)';
 COMMENT ON COLUMN interviews.feedback IS 'Interview feedback and evaluation';
+
+

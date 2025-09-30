@@ -65,7 +65,7 @@ public class OtpService implements OtpServiceInterface {
         return savedOtp;
     }
 
-    @Transactional(readOnly = true)
+    @Transactional
     public boolean verifyOtp(String phoneNumber, String otpCode) {
         String normalizedPhoneNumber = PhoneNumberUtil.normalizePhoneNumber(phoneNumber);
         OffsetDateTime currentTime = OffsetDateTime.now();
@@ -109,7 +109,7 @@ public class OtpService implements OtpServiceInterface {
         OffsetDateTime currentTime = OffsetDateTime.now();
         
         Optional<OtpVerification> otpOptional = otpVerificationRepository
-                .findLatestUnverifiedOtpByPhoneNumber(normalizedPhoneNumber, currentTime);
+                .findLatestVerifiedOtpByPhoneNumber(normalizedPhoneNumber, currentTime);
         
         return otpOptional.isPresent() && otpOptional.get().isVerified();
     }

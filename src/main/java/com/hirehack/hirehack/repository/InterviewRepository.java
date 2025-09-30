@@ -29,14 +29,14 @@ public interface InterviewRepository extends JpaRepository<Interview, Long> {
      * Results are ordered by the creation date in descending order (newest first).
      * Uses a JOIN query to properly access the user's phone number.
      */
-    @Query("SELECT i FROM Interview i JOIN i.user u WHERE u.phoneNumber = :phoneNumber ORDER BY i.createdAt DESC")
+    @Query(value = "SELECT i.* FROM interviews i INNER JOIN users u ON i.user_id = u.id WHERE u.phone_number = :phoneNumber ORDER BY i.created_at DESC", nativeQuery = true)
     List<Interview> findByUserPhoneNumberOrderByCreatedAtDesc(@Param("phoneNumber") String phoneNumber);
 
     /**
      * Finds all interviews for a specific user, identified by their user ID.
      * Results are ordered by the creation date in descending order (newest first).
      */
-    @Query("SELECT i FROM Interview i WHERE i.user.id = :userId ORDER BY i.createdAt DESC")
+    @Query(value = "SELECT * FROM interviews WHERE user_id = :userId ORDER BY created_at DESC", nativeQuery = true)
     List<Interview> findByUserIdOrderByCreatedAtDesc(@Param("userId") Long userId);
 
     /**

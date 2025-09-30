@@ -32,3 +32,5 @@ COMMENT ON COLUMN otp_verifications.expires_at IS 'OTP expiration timestamp';
 COMMENT ON COLUMN otp_verifications.is_verified IS 'Whether OTP has been verified';
 COMMENT ON COLUMN otp_verifications.attempts IS 'Number of verification attempts made';
 COMMENT ON COLUMN otp_verifications.max_attempts IS 'Maximum allowed verification attempts';
+
+

@@ -43,13 +43,6 @@ public class UserController {
         return ResponseEntity.ok(user);
     }
 
-    @GetMapping("/check/{phoneNumber}")
-    public ResponseEntity<Map<String, Boolean>> checkUserExists(@PathVariable String phoneNumber) {
-        log.info("Checking if user exists with phone number: {}", phoneNumber);
-        boolean exists = userService.doesUserExist(phoneNumber);
-        return ResponseEntity.ok(Map.of("exists", exists));
-    }
-
     @PostMapping("/upload-resume")
     public ResponseEntity<Map<String, String>> uploadResume(@RequestParam("file") MultipartFile file, Authentication authentication) {
         User currentUser = (User) authentication.getPrincipal();

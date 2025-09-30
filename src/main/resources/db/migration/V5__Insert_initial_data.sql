@@ -19,3 +19,5 @@ $$ LANGUAGE plpgsql;
 
 -- Add comments
 COMMENT ON FUNCTION cleanup_expired_otps() IS 'Function to clean up expired OTP verification records older than 1 day';
+
+

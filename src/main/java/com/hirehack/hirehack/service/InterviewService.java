@@ -1,17 +1,14 @@
 package com.hirehack.hirehack.service;
 
-import com.hirehack.hirehack.dto.InterviewRequestDto;
-import com.hirehack.hirehack.dto.InterviewResponseDto;
-import com.hirehack.hirehack.entity.ChatMessage;
-import com.hirehack.hirehack.entity.Interview;
-import com.hirehack.hirehack.entity.User;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.hirehack.hirehack.dto.*;
+import com.hirehack.hirehack.entity.*;
 import com.hirehack.hirehack.factory.InterviewFactory;
 import com.hirehack.hirehack.observer.EventPublisher;
 import com.hirehack.hirehack.observer.InterviewCompletedEvent;
-import com.hirehack.hirehack.repository.ChatMessageRepository;
-import com.hirehack.hirehack.repository.InterviewRepository;
-import com.hirehack.hirehack.repository.UserRepository;
+import com.hirehack.hirehack.repository.*;
 import com.hirehack.hirehack.service.interfaces.InterviewServiceInterface;
+import lombok.extern.slf4j.Slf4j;
 
 import java.util.Map;
 import jakarta.persistence.EntityNotFoundException;
@@ -24,6 +21,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.stream.Collectors;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class InterviewService implements InterviewServiceInterface {
@@ -31,9 +29,14 @@ public class InterviewService implements InterviewServiceInterface {
     private final UserRepository userRepository;
     private final InterviewRepository interviewRepository;
     private final ChatMessageRepository chatMessageRepository;
+    private final InterviewFocusAreaRepository focusAreaRepository;
+    private final CodingSubmissionRepository codingSubmissionRepository;
+    private final PerformanceReportRepository performanceReportRepository;
     private final GeminiService geminiService;
+    private final Judge0Service judge0Service;
     private final InterviewFactory interviewFactory;
     private final EventPublisher eventPublisher;
+    private final ObjectMapper objectMapper;
 
     @Transactional
     public InterviewResponseDto startNewInterview(InterviewRequestDto requestDto, Long userId) {
@@ -247,5 +250,262 @@ public class InterviewService implements InterviewServiceInterface {
         return messages.stream()
                 .map(msg -> msg.getSenderType().name() + ": " + msg.getMessageText())
                 .collect(Collectors.joining("\n"));
+    }
+
+    // Enhanced methods for new features
+
+    @Transactional
+    public InterviewResponseDto startNewInterviewWithConfiguration(InterviewConfigurationDto configDto, Long userId) {
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> new EntityNotFoundException("User not found with ID: " + userId));
+
+        // Create interview with enhanced configuration
+        Interview interview = new Interview();
+        interview.setUser(user);
+        interview.setRole(configDto.getRole());
+        interview.setInterviewDurationMinutes(configDto.getDurationMinutes());
+        interview.setInterviewerPersona(configDto.getInterviewerPersona());
+        interview.setCompany(configDto.getCompany());
+        interview.setStatus("IN_PROGRESS");
+        interview.setInterviewType("TECHNICAL"); // Default type
+        
+        // Set scheduled end time
+        interview.setScheduledEndAt(OffsetDateTime.now().plusMinutes(configDto.getDurationMinutes()));
+        
+        interview = interviewRepository.save(interview);
+
+        // Save focus areas
+        for (InterviewConfigurationDto.FocusAreaDto focusAreaDto : configDto.getFocusAreas()) {
+            InterviewFocusArea focusArea = new InterviewFocusArea();
+            focusArea.setInterview(interview);
+            focusArea.setAreaName(focusAreaDto.getAreaName());
+            focusArea.setWeightPercentage(focusAreaDto.getWeightPercentage());
+            focusAreaRepository.save(focusArea);
+        }
+
+        // Generate initial question with persona
+        String firstQuestion = geminiService.generateInitialQuestionWithPersona(user, interview);
+        
+        // Save initial AI message with turn number
+        ChatMessage initialMessage = new ChatMessage();
+        initialMessage.setInterview(interview);
+        initialMessage.setSenderType(ChatMessage.SenderType.AI);
+        initialMessage.setMessageText(firstQuestion);
+        initialMessage.setTurnNumber(1);
+        chatMessageRepository.save(initialMessage);
+
+        InterviewResponseDto responseDto = new InterviewResponseDto();
+        responseDto.setInterviewId(interview.getId());
+        responseDto.setInitialQuestion(firstQuestion);
+        return responseDto;
+    }
+
+    @Transactional
+    public String handleUserResponseWithCodingSupport(Long interviewId, String userMessage, Long userId) {
+        Interview interview = interviewRepository.findById(interviewId)
+                .orElseThrow(() -> new EntityNotFoundException("Interview not found with ID: " + interviewId));
+
+        if (!interview.getUser().getId().equals(userId)) {
+            throw new EntityNotFoundException("Interview not found or access denied");
+        }
+
+        if ("COMPLETED".equals(interview.getStatus())) {
+            return "INTERVIEW_ENDED: This interview has already been completed.";
+        }
+
+        // Check time limit
+        if (interview.getScheduledEndAt() != null && OffsetDateTime.now().isAfter(interview.getScheduledEndAt())) {
+            return endInterviewDueToTimeLimit(interview);
+        }
+
+        // Get next turn number
+        Integer nextTurnNumber = getNextTurnNumber(interviewId);
+
+        // Save user message
+        ChatMessage userMessageEntity = new ChatMessage();
+        userMessageEntity.setInterview(interview);
+        userMessageEntity.setSenderType(ChatMessage.SenderType.USER);
+        userMessageEntity.setMessageText(userMessage);
+        userMessageEntity.setTurnNumber(nextTurnNumber);
+        chatMessageRepository.save(userMessageEntity);
+
+        // Generate AI response with persona
+        String chatHistory = getFormattedChatHistory(interviewId);
+        String aiResponse = geminiService.generateNextQuestionWithPersona(interview, chatHistory);
+
+        // Check for coding challenge trigger
+        if (geminiService.containsCodingChallengeTrigger(aiResponse)) {
+            CodingChallengeDto challenge = geminiService.extractCodingChallenge(aiResponse);
+            if (challenge != null) {
+                // Save AI message with coding challenge data
+                ChatMessage aiMessage = new ChatMessage();
+                aiMessage.setInterview(interview);
+                aiMessage.setSenderType(ChatMessage.SenderType.AI);
+                aiMessage.setMessageText(aiResponse);
+                aiMessage.setTurnNumber(nextTurnNumber + 1);
+                aiMessage.setIsCodingChallenge(true);
+                @SuppressWarnings("unchecked")
+                Map<String, Object> codingData = objectMapper.convertValue(challenge, Map.class);
+                aiMessage.setCodingProblemData(codingData);
+                chatMessageRepository.save(aiMessage);
+
+                return aiResponse;
+            }
+        }
+
+        // Save regular AI message
+        ChatMessage aiMessage = new ChatMessage();
+        aiMessage.setInterview(interview);
+        aiMessage.setSenderType(ChatMessage.SenderType.AI);
+        aiMessage.setMessageText(aiResponse);
+        aiMessage.setTurnNumber(nextTurnNumber + 1);
+        chatMessageRepository.save(aiMessage);
+
+        return aiResponse;
+    }
+
+    @Transactional
+    public String submitCode(CodeSubmissionDto submissionDto, Long userId) {
+        Interview interview = interviewRepository.findById(submissionDto.getQuestionId())
+                .orElseThrow(() -> new EntityNotFoundException("Interview not found"));
+
+        if (!interview.getUser().getId().equals(userId)) {
+            throw new EntityNotFoundException("Access denied");
+        }
+
+        ChatMessage question = chatMessageRepository.findById(submissionDto.getQuestionId())
+                .orElseThrow(() -> new EntityNotFoundException("Question not found"));
+
+        if (!Boolean.TRUE.equals(question.getIsCodingChallenge())) {
+            throw new IllegalArgumentException("This is not a coding challenge question");
+        }
+
+        // Create coding submission
+        CodingSubmission submission = new CodingSubmission();
+        submission.setQuestion(question);
+        submission.setUserCode(submissionDto.getCode());
+        submission.setLanguage(submissionDto.getLanguage());
+        submission.setStatus("PENDING");
+        final CodingSubmission finalSubmission = codingSubmissionRepository.save(submission);
+
+        // Extract coding challenge data
+        CodingChallengeDto challenge = objectMapper.convertValue(
+            question.getCodingProblemData(), 
+            CodingChallengeDto.class
+        );
+
+        // Submit to Judge0 asynchronously
+        judge0Service.submitCode(finalSubmission, challenge)
+            .thenAccept(results -> {
+                finalSubmission.setJudge0Results(results);
+                finalSubmission.setStatus("COMPLETED");
+                codingSubmissionRepository.save(finalSubmission);
+                
+                // Generate AI feedback based on results
+                generateCodingFeedback(interview, finalSubmission, results);
+            })
+            .exceptionally(throwable -> {
+                log.error("Error processing coding submission: {}", throwable.getMessage(), throwable);
+                finalSubmission.setStatus("FAILED");
+                codingSubmissionRepository.save(finalSubmission);
+                return null;
+            });
+
+        return "Code submitted successfully. Processing...";
+    }
+
+    @Transactional
+    public PerformanceReportDto generatePerformanceReport(Long interviewId, Long userId) {
+        Interview interview = interviewRepository.findById(interviewId)
+                .orElseThrow(() -> new EntityNotFoundException("Interview not found with ID: " + interviewId));
+
+        if (!interview.getUser().getId().equals(userId)) {
+            throw new EntityNotFoundException("Access denied");
+        }
+
+        // Check if report already exists
+        if (performanceReportRepository.existsByInterviewId(interviewId)) {
+            PerformanceReport existingReport = performanceReportRepository.findByInterviewId(interviewId)
+                .orElseThrow(() -> new EntityNotFoundException("Report not found"));
+            
+            PerformanceReportDto dto = new PerformanceReportDto();
+            dto.setId(existingReport.getId());
+            dto.setInterviewId(existingReport.getInterview().getId());
+            dto.setReportData(existingReport.getReportData());
+            dto.setGeneratedAt(existingReport.getGeneratedAt().toString());
+            return dto;
+        }
+
+        // Generate new report
+        String chatHistory = getFormattedChatHistory(interviewId);
+        String reportJson = geminiService.generatePerformanceReport(interview, chatHistory);
+
+        try {
+            @SuppressWarnings("unchecked")
+            Map<String, Object> reportData = objectMapper.readValue(reportJson, Map.class);
+            
+            PerformanceReport report = new PerformanceReport();
+            report.setInterview(interview);
+            report.setReportData(reportData);
+            report = performanceReportRepository.save(report);
+
+            PerformanceReportDto dto = new PerformanceReportDto();
+            dto.setId(report.getId());
+            dto.setInterviewId(report.getInterview().getId());
+            dto.setReportData(report.getReportData());
+            dto.setGeneratedAt(report.getGeneratedAt().toString());
+            return dto;
+
+        } catch (Exception e) {
+            log.error("Error parsing performance report JSON: {}", e.getMessage(), e);
+            throw new RuntimeException("Failed to generate performance report");
+        }
+    }
+
+    private String endInterviewDueToTimeLimit(Interview interview) {
+        interview.setStatus("COMPLETED");
+        interview.setEndedAt(OffsetDateTime.now());
+        interviewRepository.save(interview);
+
+        eventPublisher.publishEvent(new InterviewCompletedEvent(interview, Map.of(
+            "completionReason", "TIME_LIMIT_REACHED",
+            "timestamp", interview.getEndedAt()
+        )));
+
+        String finalMessage = "Thank you for your time. The interview time limit has been reached.";
+        
+        ChatMessage finalChatMessage = new ChatMessage();
+        finalChatMessage.setInterview(interview);
+        finalChatMessage.setSenderType(ChatMessage.SenderType.AI);
+        finalChatMessage.setMessageText(finalMessage);
+        finalChatMessage.setTurnNumber(getNextTurnNumber(interview.getId()));
+        chatMessageRepository.save(finalChatMessage);
+
+        return "INTERVIEW_ENDED: " + finalMessage;
+    }
+
+    private Integer getNextTurnNumber(Long interviewId) {
+        return chatMessageRepository.findTopByInterviewIdOrderByTurnNumberDesc(interviewId)
+            .map(message -> message.getTurnNumber() + 1)
+            .orElse(1);
+    }
+
+    private void generateCodingFeedback(Interview interview, CodingSubmission submission, Map<String, Object> results) {
+        String chatHistory = getFormattedChatHistory(interview.getId());
+        String codingResults = String.format(
+            "Coding Challenge Results: %d/%d tests passed. Overall Status: %s",
+            (Integer) results.get("passedTests"),
+            (Integer) results.get("totalTests"),
+            results.get("overallStatus")
+        );
+
+        String feedback = geminiService.generateFeedbackWithCodingResults(interview, chatHistory, codingResults);
+        
+        ChatMessage feedbackMessage = new ChatMessage();
+        feedbackMessage.setInterview(interview);
+        feedbackMessage.setSenderType(ChatMessage.SenderType.AI);
+        feedbackMessage.setMessageText(feedback);
+        feedbackMessage.setTurnNumber(getNextTurnNumber(interview.getId()));
+        chatMessageRepository.save(feedbackMessage);
     }
 }

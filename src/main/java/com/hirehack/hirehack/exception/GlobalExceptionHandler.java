@@ -80,6 +80,86 @@ public class GlobalExceptionHandler {
     }
 
     /**
+     * Handles illegal state exceptions.
+     */
+    @ExceptionHandler(IllegalStateException.class)
+    public ResponseEntity<ErrorResponse> handleIllegalStateException(IllegalStateException ex) {
+        ErrorResponse errorResponse = ErrorResponse.builder()
+                .status(HttpStatus.CONFLICT.value())
+                .error("Invalid State")
+                .message(ex.getMessage())
+                .timestamp(OffsetDateTime.now())
+                .build();
+
+        log.warn("Illegal state: {}", ex.getMessage());
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(errorResponse);
+    }
+
+    /**
+     * Handles security exceptions.
+     */
+    @ExceptionHandler(org.springframework.security.access.AccessDeniedException.class)
+    public ResponseEntity<ErrorResponse> handleAccessDeniedException(org.springframework.security.access.AccessDeniedException ex) {
+        ErrorResponse errorResponse = ErrorResponse.builder()
+                .status(HttpStatus.FORBIDDEN.value())
+                .error("Access Denied")
+                .message("You don't have permission to access this resource")
+                .timestamp(OffsetDateTime.now())
+                .build();
+
+        log.warn("Access denied: {}", ex.getMessage());
+        return ResponseEntity.status(HttpStatus.FORBIDDEN).body(errorResponse);
+    }
+
+    /**
+     * Handles authentication exceptions.
+     */
+    @ExceptionHandler(org.springframework.security.core.AuthenticationException.class)
+    public ResponseEntity<ErrorResponse> handleAuthenticationException(org.springframework.security.core.AuthenticationException ex) {
+        ErrorResponse errorResponse = ErrorResponse.builder()
+                .status(HttpStatus.UNAUTHORIZED.value())
+                .error("Authentication Failed")
+                .message("Invalid credentials or authentication required")
+                .timestamp(OffsetDateTime.now())
+                .build();
+
+        log.warn("Authentication failed: {}", ex.getMessage());
+        return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(errorResponse);
+    }
+
+    /**
+     * Handles JSON parsing exceptions.
+     */
+    @ExceptionHandler(com.fasterxml.jackson.core.JsonProcessingException.class)
+    public ResponseEntity<ErrorResponse> handleJsonProcessingException(com.fasterxml.jackson.core.JsonProcessingException ex) {
+        ErrorResponse errorResponse = ErrorResponse.builder()
+                .status(HttpStatus.BAD_REQUEST.value())
+                .error("Invalid JSON")
+                .message("The provided JSON data is invalid or malformed")
+                .timestamp(OffsetDateTime.now())
+                .build();
+
+        log.warn("JSON processing error: {}", ex.getMessage());
+        return ResponseEntity.badRequest().body(errorResponse);
+    }
+
+    /**
+     * Handles timeout exceptions.
+     */
+    @ExceptionHandler(java.util.concurrent.TimeoutException.class)
+    public ResponseEntity<ErrorResponse> handleTimeoutException(java.util.concurrent.TimeoutException ex) {
+        ErrorResponse errorResponse = ErrorResponse.builder()
+                .status(HttpStatus.REQUEST_TIMEOUT.value())
+                .error("Request Timeout")
+                .message("The request took too long to process")
+                .timestamp(OffsetDateTime.now())
+                .build();
+
+        log.warn("Request timeout: {}", ex.getMessage());
+        return ResponseEntity.status(HttpStatus.REQUEST_TIMEOUT).body(errorResponse);
+    }
+
+    /**
      * Handles runtime exceptions.
      */
     @ExceptionHandler(RuntimeException.class)

@@ -7,10 +7,14 @@ import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import java.util.List;
+import java.util.Optional;
 
 @Repository
 public interface ChatMessageRepository extends JpaRepository<ChatMessage, Long> {
     
     @Query(value = "SELECT * FROM chat_messages WHERE interview_id = :interviewId ORDER BY created_at ASC", nativeQuery = true)
     List<ChatMessage> findByInterviewIdOrderByCreatedAtAsc(@Param("interviewId") Long interviewId);
+    
+    @Query(value = "SELECT * FROM chat_messages WHERE interview_id = :interviewId ORDER BY turn_number DESC LIMIT 1", nativeQuery = true)
+    Optional<ChatMessage> findTopByInterviewIdOrderByTurnNumberDesc(@Param("interviewId") Long interviewId);
 }

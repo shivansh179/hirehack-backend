@@ -1,11 +1,18 @@
 package com.hirehack.hirehack.controller;
 
-import com.hirehack.hirehack.dto.ChatMessageDto;
-import com.hirehack.hirehack.dto.InterviewRequestDto;
-import com.hirehack.hirehack.dto.InterviewResponseDto;
+import com.hirehack.hirehack.dto.*;
 import com.hirehack.hirehack.entity.Interview;
 import com.hirehack.hirehack.entity.User;
 import com.hirehack.hirehack.service.InterviewService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.responses.ApiResponses;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
@@ -17,6 +24,8 @@ import java.util.Map;
 @RestController
 @RequestMapping("/api/interviews")
 @RequiredArgsConstructor
+@Tag(name = "Interviews", description = "AI-powered interview management endpoints")
+@SecurityRequirement(name = "bearerAuth")
 public class InterviewController {
 
     private final InterviewService interviewService;
@@ -63,5 +72,84 @@ public class InterviewController {
         User currentUser = (User) authentication.getPrincipal();
         Interview interview = interviewService.getInterviewById(interviewId, currentUser.getId());
         return ResponseEntity.ok(interview);
+    }
+
+    // Enhanced endpoints for new features
+
+    @Operation(summary = "Start Enhanced Interview", description = "Start a new AI interview with advanced configuration including focus areas, interviewer persona, and company-specific tracks")
+    @ApiResponses(value = {
+            @ApiResponse(responseCode = "200", description = "Interview started successfully",
+                    content = @Content(mediaType = "application/json",
+                            schema = @Schema(implementation = InterviewResponseDto.class))),
+            @ApiResponse(responseCode = "400", description = "Invalid configuration"),
+            @ApiResponse(responseCode = "401", description = "Unauthorized")
+    })
+    @PostMapping("/start-enhanced")
+    public ResponseEntity<InterviewResponseDto> startInterviewWithConfiguration(
+            @Parameter(description = "Interview configuration including role, focus areas, duration, and persona", required = true)
+            @Valid @RequestBody InterviewConfigurationDto configDto, 
+            Authentication authentication) {
+        User currentUser = (User) authentication.getPrincipal();
+        InterviewResponseDto response = interviewService.startNewInterviewWithConfiguration(configDto, currentUser.getId());
+        return ResponseEntity.ok(response);
+    }
+
+    @Operation(summary = "Submit Answer", description = "Submit an answer to the current interview question. May trigger coding challenges if detected.")
+    @ApiResponses(value = {
+            @ApiResponse(responseCode = "200", description = "Answer processed successfully",
+                    content = @Content(mediaType = "application/json",
+                            examples = @io.swagger.v3.oas.annotations.media.ExampleObject(value = "{\"reply\": \"Great answer! Let's move to the next question...\"}"))),
+            @ApiResponse(responseCode = "400", description = "Invalid interview or answer"),
+            @ApiResponse(responseCode = "401", description = "Unauthorized")
+    })
+    @PostMapping("/{interviewId}/answer")
+    public ResponseEntity<Map<String, String>> submitAnswer(
+            @Parameter(description = "Interview ID", required = true)
+            @PathVariable Long interviewId,
+            @Parameter(description = "Answer to the current question", required = true)
+            @RequestBody Map<String, String> request,
+            Authentication authentication) {
+        User currentUser = (User) authentication.getPrincipal();
+        String answer = request.get("answer");
+        String aiReply = interviewService.handleUserResponseWithCodingSupport(interviewId, answer, currentUser.getId());
+        return ResponseEntity.ok(Map.of("reply", aiReply));
+    }
+
+    @Operation(summary = "Submit Code", description = "Submit code solution for a coding challenge. Code will be executed using Judge0 API.")
+    @ApiResponses(value = {
+            @ApiResponse(responseCode = "200", description = "Code submitted successfully",
+                    content = @Content(mediaType = "application/json",
+                            examples = @io.swagger.v3.oas.annotations.media.ExampleObject(value = "{\"message\": \"Code submitted for evaluation\"}"))),
+            @ApiResponse(responseCode = "400", description = "Invalid code submission"),
+            @ApiResponse(responseCode = "401", description = "Unauthorized")
+    })
+    @PostMapping("/{interviewId}/submit-code")
+    public ResponseEntity<Map<String, String>> submitCode(
+            @Parameter(description = "Interview ID", required = true)
+            @PathVariable Long interviewId,
+            @Parameter(description = "Code submission details", required = true)
+            @Valid @RequestBody CodeSubmissionDto submissionDto,
+            Authentication authentication) {
+        User currentUser = (User) authentication.getPrincipal();
+        String result = interviewService.submitCode(submissionDto, currentUser.getId());
+        return ResponseEntity.ok(Map.of("message", result));
+    }
+
+    @Operation(summary = "Get Performance Report", description = "Get AI-generated performance report for a completed interview")
+    @ApiResponses(value = {
+            @ApiResponse(responseCode = "200", description = "Performance report retrieved successfully",
+                    content = @Content(mediaType = "application/json",
+                            schema = @Schema(implementation = PerformanceReportDto.class))),
+            @ApiResponse(responseCode = "400", description = "Interview not found or not completed"),
+            @ApiResponse(responseCode = "401", description = "Unauthorized")
+    })
+    @GetMapping("/{interviewId}/report")
+    public ResponseEntity<PerformanceReportDto> getPerformanceReport(
+            @Parameter(description = "Interview ID", required = true)
+            @PathVariable Long interviewId, 
+            Authentication authentication) {
+        User currentUser = (User) authentication.getPrincipal();
+        PerformanceReportDto report = interviewService.generatePerformanceReport(interviewId, currentUser.getId());
+        return ResponseEntity.ok(report);
     }
 }

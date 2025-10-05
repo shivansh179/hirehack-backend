@@ -30,6 +30,8 @@ public class Interview {
     private String role;
     private String skills;
     private String interviewType;
+    private String interviewerPersona = "FRIENDLY";
+    private String company;
 
     @Column(columnDefinition = "TEXT")
     private String feedback;

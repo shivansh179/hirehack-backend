@@ -131,7 +131,7 @@ public class InterviewController {
             @Valid @RequestBody CodeSubmissionDto submissionDto,
             Authentication authentication) {
         User currentUser = (User) authentication.getPrincipal();
-        String result = interviewService.submitCode(submissionDto, currentUser.getId());
+        String result = interviewService.submitCode(submissionDto, interviewId, currentUser.getId());
         return ResponseEntity.ok(Map.of("message", result));
     }
 
@@ -151,5 +151,26 @@ public class InterviewController {
         User currentUser = (User) authentication.getPrincipal();
         PerformanceReportDto report = interviewService.generatePerformanceReport(interviewId, currentUser.getId());
         return ResponseEntity.ok(report);
+    }
+
+    @Operation(summary = "Get Current Question ID", description = "Get the current coding challenge question ID for an interview")
+    @ApiResponses(value = {
+            @ApiResponse(responseCode = "200", description = "Current question ID retrieved successfully",
+                    content = @Content(mediaType = "application/json",
+                            examples = @io.swagger.v3.oas.annotations.media.ExampleObject(value = "{\"questionId\": 123}"))),
+            @ApiResponse(responseCode = "400", description = "Interview not found or no coding challenge available"),
+            @ApiResponse(responseCode = "401", description = "Unauthorized")
+    })
+    @GetMapping("/{interviewId}/current-question")
+    public ResponseEntity<Map<String, Long>> getCurrentQuestionId(
+            @Parameter(description = "Interview ID", required = true)
+            @PathVariable Long interviewId, 
+            Authentication authentication) {
+        User currentUser = (User) authentication.getPrincipal();
+        Long questionId = interviewService.getCurrentQuestionId(interviewId, currentUser.getId());
+        if (questionId == null) {
+            return ResponseEntity.notFound().build();
+        }
+        return ResponseEntity.ok(Map.of("questionId", questionId));
     }
 }

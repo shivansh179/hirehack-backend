@@ -6,4 +6,5 @@ import lombok.Data;
 public class InterviewResponseDto {
     private Long interviewId;
     private String initialQuestion;
+    private Long currentQuestionId;
 }

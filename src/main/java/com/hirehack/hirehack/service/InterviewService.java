@@ -271,7 +271,8 @@ public class InterviewService implements InterviewServiceInterface {
         
         // Set scheduled end time
         interview.setScheduledEndAt(OffsetDateTime.now().plusMinutes(configDto.getDurationMinutes()));
-        
+
+
         interview = interviewRepository.save(interview);
 
         // Save focus areas
@@ -292,11 +293,24 @@ public class InterviewService implements InterviewServiceInterface {
         initialMessage.setSenderType(ChatMessage.SenderType.AI);
         initialMessage.setMessageText(firstQuestion);
         initialMessage.setTurnNumber(1);
+
+        // Check for coding challenge trigger in initial question
+        if (geminiService.containsCodingChallengeTrigger(firstQuestion)) {
+            CodingChallengeDto challenge = geminiService.extractCodingChallenge(firstQuestion);
+            if (challenge != null) {
+                initialMessage.setIsCodingChallenge(true);
+                @SuppressWarnings("unchecked")
+                Map<String, Object> codingData = objectMapper.convertValue(challenge, Map.class);
+                initialMessage.setCodingProblemData(codingData);
+            }
+        }
+
         chatMessageRepository.save(initialMessage);
 
         InterviewResponseDto responseDto = new InterviewResponseDto();
         responseDto.setInterviewId(interview.getId());
         responseDto.setInitialQuestion(firstQuestion);
+        responseDto.setCurrentQuestionId(initialMessage.getId());
         return responseDto;
     }
 
@@ -349,7 +363,8 @@ public class InterviewService implements InterviewServiceInterface {
                 aiMessage.setCodingProblemData(codingData);
                 chatMessageRepository.save(aiMessage);
 
-                return aiResponse;
+                // Return response with question ID for coding challenges
+                return aiResponse + "\n\n[CODING_CHALLENGE_ID:" + aiMessage.getId() + "]";
             }
         }
 
@@ -365,8 +380,8 @@ public class InterviewService implements InterviewServiceInterface {
     }
 
     @Transactional
-    public String submitCode(CodeSubmissionDto submissionDto, Long userId) {
-        Interview interview = interviewRepository.findById(submissionDto.getQuestionId())
+    public String submitCode(CodeSubmissionDto submissionDto, Long interviewId, Long userId) {
+        Interview interview = interviewRepository.findById(interviewId)
                 .orElseThrow(() -> new EntityNotFoundException("Interview not found"));
 
         if (!interview.getUser().getId().equals(userId)) {
@@ -389,8 +404,13 @@ public class InterviewService implements InterviewServiceInterface {
         final CodingSubmission finalSubmission = codingSubmissionRepository.save(submission);
 
         // Extract coding challenge data
+        Object codingProblemData = question.getCodingProblemData();
+        if (codingProblemData == null) {
+            throw new IllegalArgumentException("Coding problem data is missing from the question");
+        }
+
         CodingChallengeDto challenge = objectMapper.convertValue(
-            question.getCodingProblemData(), 
+            codingProblemData,
             CodingChallengeDto.class
         );
 
@@ -507,5 +527,22 @@ public class InterviewService implements InterviewServiceInterface {
         feedbackMessage.setMessageText(feedback);
         feedbackMessage.setTurnNumber(getNextTurnNumber(interview.getId()));
         chatMessageRepository.save(feedbackMessage);
+    }
+
+    @Transactional(readOnly = true)
+    public Long getCurrentQuestionId(Long interviewId, Long userId) {
+        Interview interview = interviewRepository.findById(interviewId)
+                .orElseThrow(() -> new EntityNotFoundException("Interview not found with ID: " + interviewId));
+
+        // Verify that the interview belongs to the authenticated user
+        if (!interview.getUser().getId().equals(userId)) {
+            throw new EntityNotFoundException("Interview not found or access denied");
+        }
+
+        // Get the most recent AI message that is a coding challenge
+        return chatMessageRepository.findTopByInterviewIdAndSenderTypeAndIsCodingChallengeTrueOrderByCreatedAtDesc(
+                interviewId, ChatMessage.SenderType.AI.name())
+                .map(ChatMessage::getId)
+                .orElse(null);
     }
 }

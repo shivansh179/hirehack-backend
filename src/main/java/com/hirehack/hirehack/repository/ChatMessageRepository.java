@@ -17,4 +17,9 @@ public interface ChatMessageRepository extends JpaRepository<ChatMessage, Long> 
     
     @Query(value = "SELECT * FROM chat_messages WHERE interview_id = :interviewId ORDER BY turn_number DESC LIMIT 1", nativeQuery = true)
     Optional<ChatMessage> findTopByInterviewIdOrderByTurnNumberDesc(@Param("interviewId") Long interviewId);
+
+    @Query(value = "SELECT * FROM chat_messages WHERE interview_id = :interviewId AND sender_type = :senderType AND is_coding_challenge = true ORDER BY created_at DESC LIMIT 1", nativeQuery = true)
+    Optional<ChatMessage> findTopByInterviewIdAndSenderTypeAndIsCodingChallengeTrueOrderByCreatedAtDesc(
+            @Param("interviewId") Long interviewId,
+            @Param("senderType") String senderType);
 }

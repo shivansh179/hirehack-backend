@@ -47,6 +47,19 @@ public class InterviewController {
         return ResponseEntity.ok(Map.of("reply", aiReply));
     }
 
+    @PostMapping("/{interviewId}/generate-feedback")
+    public ResponseEntity<Map<String, String>> generateFeedback(@PathVariable Long interviewId, Authentication authentication) {
+        User currentUser = (User) authentication.getPrincipal();
+        String feedback = interviewService.generateFeedback(interviewId, currentUser.getId());
+        return ResponseEntity.ok(Map.of("feedback", feedback));
+    }
+
+    @GetMapping("/history")
+    public ResponseEntity<List<Interview>> getInterviewHistory(Authentication authentication) {
+        User currentUser = (User) authentication.getPrincipal();
+        return ResponseEntity.ok(interviewService.getInterviewHistoryForUser(currentUser.getId()));
+    }
+
     @PostMapping("/{interviewId}/end")
     public ResponseEntity<Map<String, String>> endInterview(@PathVariable Long interviewId, Authentication authentication) {
         User currentUser = (User) authentication.getPrincipal();
@@ -130,14 +143,6 @@ public class InterviewController {
             @ApiResponse(responseCode = "400", description = "Interview not found or not completed"),
             @ApiResponse(responseCode = "401", description = "Unauthorized")
     })
-
-    @PostMapping("/{interviewId}/generate-feedback")
-    public ResponseEntity<Map<String, String>> generateFeedback(@PathVariable Long interviewId, Authentication authentication) {
-        User currentUser = (User) authentication.getPrincipal();
-        String feedback = interviewService.generateFeedback(interviewId, currentUser.getId());
-        return ResponseEntity.ok(Map.of("feedback", feedback));
-    }
-
     @GetMapping("/{interviewId}/report")
     public ResponseEntity<PerformanceReportDto> getPerformanceReport(
             @Parameter(description = "Interview ID", required = true)
@@ -167,11 +172,5 @@ public class InterviewController {
             return ResponseEntity.notFound().build();
         }
         return ResponseEntity.ok(Map.of("questionId", questionId));
-    }
-
-    @GetMapping("/history")
-    public ResponseEntity<List<Interview>> getInterviewHistory(Authentication authentication) {
-        User currentUser = (User) authentication.getPrincipal();
-        return ResponseEntity.ok(interviewService.getInterviewHistoryForUser(currentUser.getId()));
     }
 }

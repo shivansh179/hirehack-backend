@@ -1,18 +1,17 @@
 package com.hirehack.hirehack.service;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.hirehack.hirehack.dto.CodingChallengeDto;
 import com.hirehack.hirehack.entity.CodingSubmission;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.*;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestTemplate;
 
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.TimeUnit;
 
 @Slf4j
 @Service
@@ -20,7 +19,6 @@ import java.util.concurrent.TimeUnit;
 public class Judge0Service {
 
     private final RestTemplate restTemplate;
-    private final ObjectMapper objectMapper;
 
     @Value("${judge0.api.url:https://judge0-ce.p.rapidapi.com}")
     private String judge0ApiUrl;
@@ -34,6 +32,11 @@ public class Judge0Service {
     public CompletableFuture<Map<String, Object>> submitCode(CodingSubmission submission, CodingChallengeDto challenge) {
         return CompletableFuture.supplyAsync(() -> {
             try {
+                // Validate challenge is not null
+                if (challenge == null) {
+                    throw new IllegalArgumentException("Coding challenge cannot be null");
+                }
+                
                 // Create batch submission
                 Map<String, Object> batchSubmission = createBatchSubmission(submission, challenge);
                 
@@ -78,7 +81,9 @@ public class Judge0Service {
         HttpEntity<Map<String, Object>> entity = new HttpEntity<>(batchSubmission, headers);
         
         String url = judge0ApiUrl + "/submissions/batch";
-        ResponseEntity<Map> response = restTemplate.postForEntity(url, entity, Map.class);
+        ResponseEntity<Map<String, Object>> response = restTemplate.exchange(
+            url, HttpMethod.POST, entity, new ParameterizedTypeReference<Map<String, Object>>() {}
+        );
         
         if (response.getStatusCode() == HttpStatus.CREATED && response.getBody() != null) {
             Map<String, Object> responseBody = response.getBody();
@@ -123,7 +128,9 @@ public class Judge0Service {
         HttpEntity<String> entity = new HttpEntity<>(headers);
         
         String url = judge0ApiUrl + "/submissions/batch/" + submissionId;
-        ResponseEntity<Map> response = restTemplate.exchange(url, HttpMethod.GET, entity, Map.class);
+        ResponseEntity<Map<String, Object>> response = restTemplate.exchange(
+            url, HttpMethod.GET, entity, new ParameterizedTypeReference<Map<String, Object>>() {}
+        );
         
         if (response.getStatusCode() == HttpStatus.OK && response.getBody() != null) {
             return response.getBody();
@@ -135,6 +142,7 @@ public class Judge0Service {
     private Map<String, Object> processResults(Map<String, Object> result) {
         Map<String, Object> processedResult = new HashMap<>();
         
+        @SuppressWarnings("unchecked")
         List<Map<String, Object>> submissions = (List<Map<String, Object>>) result.get("submissions");
         List<Map<String, Object>> testResults = new ArrayList<>();
         

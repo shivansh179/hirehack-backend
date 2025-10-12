@@ -10,7 +10,9 @@ import com.hirehack.hirehack.repository.*;
 import com.hirehack.hirehack.service.interfaces.InterviewServiceInterface;
 import lombok.extern.slf4j.Slf4j;
 
+import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 import jakarta.persistence.EntityNotFoundException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -380,7 +382,7 @@ public class InterviewService implements InterviewServiceInterface {
     }
 
     @Transactional
-    public String submitCode(CodeSubmissionDto submissionDto, Long interviewId, Long userId) {
+    public Map<String, Object> submitCode(CodeSubmissionDto submissionDto, Long interviewId, Long userId) {
         Interview interview = interviewRepository.findById(interviewId)
                 .orElseThrow(() -> new EntityNotFoundException("Interview not found"));
 
@@ -400,8 +402,8 @@ public class InterviewService implements InterviewServiceInterface {
         submission.setQuestion(question);
         submission.setUserCode(submissionDto.getCode());
         submission.setLanguage(submissionDto.getLanguage());
-        submission.setStatus("PENDING");
-        final CodingSubmission finalSubmission = codingSubmissionRepository.save(submission);
+        submission.setStatus("PROCESSING");
+        CodingSubmission savedSubmission = codingSubmissionRepository.save(submission);
 
         // Extract coding challenge data
         Object codingProblemData = question.getCodingProblemData();
@@ -414,24 +416,46 @@ public class InterviewService implements InterviewServiceInterface {
             CodingChallengeDto.class
         );
 
-        // Submit to Judge0 asynchronously
-        judge0Service.submitCode(finalSubmission, challenge)
-            .thenAccept(results -> {
-                finalSubmission.setJudge0Results(results);
-                finalSubmission.setStatus("COMPLETED");
-                codingSubmissionRepository.save(finalSubmission);
-                
-                // Generate AI feedback based on results
-                generateCodingFeedback(interview, finalSubmission, results);
-            })
-            .exceptionally(throwable -> {
-                log.error("Error processing coding submission: {}", throwable.getMessage(), throwable);
-                finalSubmission.setStatus("FAILED");
-                codingSubmissionRepository.save(finalSubmission);
-                return null;
+        try {
+            // Submit to Judge0 and wait for results
+            Map<String, Object> results = judge0Service.submitCode(savedSubmission, challenge).get();
+            
+            // Update submission with results
+            savedSubmission.setJudge0Results(results);
+            savedSubmission.setStatus("COMPLETED");
+            codingSubmissionRepository.save(savedSubmission);
+            
+            // Generate AI feedback based on results asynchronously
+            CompletableFuture.runAsync(() -> {
+                try {
+                    generateCodingFeedback(interview, savedSubmission, results);
+                } catch (Exception e) {
+                    log.error("Error generating coding feedback: {}", e.getMessage(), e);
+                }
             });
-
-        return "Code submitted successfully. Processing...";
+            
+            // Return results to frontend
+            Map<String, Object> response = new HashMap<>();
+            response.put("submissionId", savedSubmission.getId().toString());
+            response.put("status", "COMPLETED");
+            response.put("results", results);
+            response.put("message", "Code executed successfully");
+            
+            return response;
+            
+        } catch (Exception e) {
+            log.error("Error processing coding submission: {}", e.getMessage(), e);
+            savedSubmission.setStatus("FAILED");
+            codingSubmissionRepository.save(savedSubmission);
+            
+            Map<String, Object> errorResponse = new HashMap<>();
+            errorResponse.put("submissionId", savedSubmission.getId().toString());
+            errorResponse.put("status", "FAILED");
+            errorResponse.put("message", "Failed to execute code: " + e.getMessage());
+            errorResponse.put("error", e.getMessage());
+            
+            return errorResponse;
+        }
     }
 
     @Transactional
@@ -544,5 +568,53 @@ public class InterviewService implements InterviewServiceInterface {
                 interviewId, ChatMessage.SenderType.AI.name())
                 .map(ChatMessage::getId)
                 .orElse(null);
+    }
+
+    @Transactional(readOnly = true)
+    public Map<String, Object> getFunctionSignature(Long interviewId, Long questionId, String language, Long userId) {
+        // Verify the interview belongs to the authenticated user
+        Interview interview = interviewRepository.findById(interviewId)
+                .orElseThrow(() -> new EntityNotFoundException("Interview not found with ID: " + interviewId));
+
+        if (!interview.getUser().getId().equals(userId)) {
+            throw new EntityNotFoundException("Interview not found or access denied");
+        }
+
+        // Get the chat message (question)
+        ChatMessage question = chatMessageRepository.findById(questionId)
+                .orElseThrow(() -> new EntityNotFoundException("Question not found with ID: " + questionId));
+
+        // Verify the question belongs to the specified interview
+        if (!question.getInterview().getId().equals(interviewId)) {
+            throw new IllegalArgumentException("Question does not belong to the specified interview");
+        }
+
+        // Verify it's a coding challenge
+        if (!Boolean.TRUE.equals(question.getIsCodingChallenge())) {
+            throw new IllegalArgumentException("This is not a coding challenge question");
+        }
+
+        // Extract coding problem data
+        Map<String, Object> codingProblemData = question.getCodingProblemData();
+        if (codingProblemData == null || codingProblemData.isEmpty()) {
+            throw new IllegalStateException("Coding problem data not found");
+        }
+
+        // Get problem statement
+        String problemStatement = (String) codingProblemData.getOrDefault("description", "");
+        if (problemStatement.isEmpty()) {
+            throw new IllegalStateException("Problem statement not found in coding problem data");
+        }
+
+        // Generate function signature using Gemini for the requested language
+        String functionSignature = geminiService.generateFunctionSignature(problemStatement, language);
+
+        // Return the function signature with additional metadata
+        return Map.of(
+                "functionSignature", functionSignature,
+                "language", language,
+                "problemStatement", problemStatement,
+                "questionId", questionId
+        );
     }
 }

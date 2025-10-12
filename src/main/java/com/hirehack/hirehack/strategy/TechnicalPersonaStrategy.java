@@ -39,7 +39,7 @@ public class TechnicalPersonaStrategy implements InterviewerPersonaStrategy {
 
     **CODING CHALLENGES:**
     - Introduce coding problems by saying: "Let’s move on to a coding challenge now."
-    - **Immediately** after introducing the challenge, use the trigger `[START_CODING_CHALLENGE]` followed by a single, well-formed JSON object. **Do not add any text after the JSON object.**
+    - **Immediately** before introducing the challenge, output the **exact literal trigger** `[START_CODING_CHALLENGE]` (no spaces or variations) before the starting of ```json.
     - **The JSON structure must strictly follow this template:**
     ```json
     {

@@ -6,10 +6,9 @@ import org.springframework.stereotype.Repository;
 
 import java.util.List;
 import java.util.Optional;
-import java.util.UUID;
 
 @Repository
-public interface CodingSubmissionRepository extends JpaRepository<CodingSubmission, UUID> {
+public interface CodingSubmissionRepository extends JpaRepository<CodingSubmission, String> {
     List<CodingSubmission> findByQuestionId(Long questionId);
     List<CodingSubmission> findByStatus(String status);
     Optional<CodingSubmission> findTopByQuestionIdOrderBySubmittedAtDesc(Long questionId);

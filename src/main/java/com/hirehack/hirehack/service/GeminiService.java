@@ -5,7 +5,6 @@ import com.hirehack.hirehack.dto.CodingChallengeDto;
 import com.hirehack.hirehack.dto.GeminiApiDto;
 import com.hirehack.hirehack.entity.Interview;
 import com.hirehack.hirehack.entity.User;
-import com.hirehack.hirehack.repository.ChatMessageRepository;
 import com.hirehack.hirehack.service.interfaces.AiInterviewServiceInterface;
 import com.hirehack.hirehack.strategy.InterviewerPersonaContext;
 import lombok.RequiredArgsConstructor;
@@ -18,8 +17,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestTemplate;
 
 import java.util.List;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 @Slf4j
 @Service
@@ -262,13 +259,48 @@ public class GeminiService implements AiInterviewServiceInterface {
 
     public CodingChallengeDto extractCodingChallenge(String response) {
         try {
-            Pattern pattern = Pattern.compile("\\[START_CODING_CHALLENGE\\]\\s*(\\{.*?\\})", Pattern.DOTALL);
-            Matcher matcher = pattern.matcher(response);
-            
-            if (matcher.find()) {
-                String jsonString = matcher.group(1);
-                return objectMapper.readValue(jsonString, CodingChallengeDto.class);
+            // Find the start of the JSON after the trigger
+            int startIndex = response.indexOf("[START_CODING_CHALLENGE]");
+            if (startIndex == -1) {
+                log.warn("Coding challenge trigger not found in response");
+                return null;
             }
+            
+            // Move past the trigger to find the JSON
+            String afterTrigger = response.substring(startIndex + "[START_CODING_CHALLENGE]".length()).trim();
+            
+            // Find the first { and matching }
+            int jsonStart = afterTrigger.indexOf('{');
+            if (jsonStart == -1) {
+                log.warn("No JSON object found after coding challenge trigger");
+                return null;
+            }
+            
+            // Extract the complete JSON by counting braces
+            int braceCount = 0;
+            int jsonEnd = -1;
+            for (int i = jsonStart; i < afterTrigger.length(); i++) {
+                char c = afterTrigger.charAt(i);
+                if (c == '{') {
+                    braceCount++;
+                } else if (c == '}') {
+                    braceCount--;
+                    if (braceCount == 0) {
+                        jsonEnd = i + 1;
+                        break;
+                    }
+                }
+            }
+            
+            if (jsonEnd == -1) {
+                log.warn("Incomplete JSON object - unmatched braces");
+                return null;
+            }
+            
+            String jsonString = afterTrigger.substring(jsonStart, jsonEnd);
+            log.info("Extracted JSON: {}", jsonString);
+            
+            return objectMapper.readValue(jsonString, CodingChallengeDto.class);
         } catch (Exception e) {
             log.error("Error extracting coding challenge from response: {}", e.getMessage(), e);
         }
@@ -406,5 +438,28 @@ public class GeminiService implements AiInterviewServiceInterface {
         );
 
         return callGeminiApi(prompt);
+    }
+
+    public String generateFunctionSignature(String problemStatement, String targetLanguage) {
+        String prompt = String.format(
+            """
+            You are a technical coding expert. Generate a function signature for the following coding problem in %s.
+            
+            **PROBLEM STATEMENT:**
+            %s
+            
+            **REQUIREMENTS:**
+            1. Generate ONLY the function signature (no implementation, no explanation)
+            2. Use the appropriate syntax for %s
+            3. Include proper parameter names that are descriptive
+            4. Use standard naming conventions for %s
+            5. Return only the bare function signature without any markdown formatting or code blocks
+                        
+            Generate the function signature now:
+            """,
+            targetLanguage, problemStatement, targetLanguage, targetLanguage
+        );
+        
+        return callGeminiApi(prompt).trim();
     }
 }

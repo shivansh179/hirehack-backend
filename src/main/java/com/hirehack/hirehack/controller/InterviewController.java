@@ -115,24 +115,24 @@ public class InterviewController {
         return ResponseEntity.ok(Map.of("reply", aiReply));
     }
 
-    @Operation(summary = "Submit Code", description = "Submit code solution for a coding challenge. Code will be executed using Judge0 API.")
+    @Operation(summary = "Submit Code", description = "Submit code solution for a coding challenge. Code will be executed against all test cases using Judge0 API and results will be returned.")
     @ApiResponses(value = {
-            @ApiResponse(responseCode = "200", description = "Code submitted successfully",
+            @ApiResponse(responseCode = "200", description = "Code executed successfully",
                     content = @Content(mediaType = "application/json",
-                            examples = @io.swagger.v3.oas.annotations.media.ExampleObject(value = "{\"message\": \"Code submitted for evaluation\"}"))),
+                            examples = @io.swagger.v3.oas.annotations.media.ExampleObject(value = "{\"status\":\"COMPLETED\",\"results\":{\"passedTests\":3,\"totalTests\":5,\"overallStatus\":\"FAILED\",\"testResults\":[...]},\"message\":\"Code executed successfully\"}"))),
             @ApiResponse(responseCode = "400", description = "Invalid code submission"),
             @ApiResponse(responseCode = "401", description = "Unauthorized")
     })
     @PostMapping("/{interviewId}/submit-code")
-    public ResponseEntity<Map<String, String>> submitCode(
+    public ResponseEntity<Map<String, Object>> submitCode(
             @Parameter(description = "Interview ID", required = true)
             @PathVariable Long interviewId,
             @Parameter(description = "Code submission details", required = true)
             @Valid @RequestBody CodeSubmissionDto submissionDto,
             Authentication authentication) {
         User currentUser = (User) authentication.getPrincipal();
-        String result = interviewService.submitCode(submissionDto, interviewId, currentUser.getId());
-        return ResponseEntity.ok(Map.of("message", result));
+        Map<String, Object> result = interviewService.submitCode(submissionDto, interviewId, currentUser.getId());
+        return ResponseEntity.ok(result);
     }
 
     @Operation(summary = "Get Performance Report", description = "Get AI-generated performance report for a completed interview")
@@ -172,5 +172,32 @@ public class InterviewController {
             return ResponseEntity.notFound().build();
         }
         return ResponseEntity.ok(Map.of("questionId", questionId));
+    }
+
+    @Operation(summary = "Get Function Signature", description = "Get the function signature for a coding problem based on interview ID, question ID, and language")
+    @ApiResponses(value = {
+            @ApiResponse(responseCode = "200", description = "Function signature retrieved successfully",
+                    content = @Content(mediaType = "application/json",
+                            examples = @io.swagger.v3.oas.annotations.media.ExampleObject(value = "{\"functionSignature\": \"def find_max(nums):\", \"language\": \"python\"}"))),
+            @ApiResponse(responseCode = "400", description = "Invalid request or question not a coding challenge"),
+            @ApiResponse(responseCode = "404", description = "Question not found"),
+            @ApiResponse(responseCode = "401", description = "Unauthorized")
+    })
+    @GetMapping("/{interviewId}/{questionId}/function-signature")
+    public ResponseEntity<?> getFunctionSignatureOfCodingProblem(
+            @Parameter(description = "Interview ID", required = true)
+            @PathVariable Long interviewId,
+
+            @Parameter(description = "Question ID (ChatMessage ID)", required = true)
+            @PathVariable Long questionId,
+
+            @Parameter(description = "Programming language", required = true)
+            @RequestParam(value = "language") String language,
+
+            Authentication authentication
+    ){
+        User currentUser = (User) authentication.getPrincipal();
+        Map<String, Object> response = interviewService.getFunctionSignature(interviewId, questionId, language, currentUser.getId());
+        return ResponseEntity.ok(response);
     }
 }

@@ -20,3 +20,4 @@ public class SystemConfigurationDto {
     private List<String> personas;
     private List<String> companies;
 }
+
